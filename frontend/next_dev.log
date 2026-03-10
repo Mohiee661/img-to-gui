@@ -1,0 +1,10 @@
+⚠ Port 3000 is in use by process 21740, using available port 3001 instead.
+▲ Next.js 16.1.6 (Turbopack)
+- Local:         http://localhost:3001
+- Network:       http://172.19.48.1:3001
+- Environments: .env.local
+
+✓ Starting...
+⨯ Unable to acquire lock at D:\anitgravity\trial\frontend\.next\dev\lock, is another instance of next dev running?
+  Suggestion: If you intended to restart next dev, terminate the other process, and then try again.
+[?25h
