@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation'
 import { createClient } from '@/utils/supabase/client'
 import ImageUploader from '@/components/ImageUploader'
 import CodeEditor from '@/components/CodeEditor'
+import { History, Layout, LogOut, Plus } from 'lucide-react'
 
 export default function Dashboard() {
   const [session, setSession] = useState<any>(null)
@@ -12,6 +13,7 @@ export default function Dashboard() {
   const [loading, setLoading] = useState(false)
   const [code, setCode] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const [history, setHistory] = useState<any[]>([])
   
   const router = useRouter()
   const supabase = createClient()
@@ -22,9 +24,20 @@ export default function Dashboard() {
         router.push('/login')
       } else {
         setSession(session)
+        fetchHistory(session.user.id)
       }
     })
   }, [router, supabase])
+
+  const fetchHistory = async (userId: string) => {
+    const { data, error } = await supabase
+      .from('generations')
+      .select('*')
+      .eq('user_id', userId)
+      .order('created_at', { ascending: false })
+    
+    if (data) setHistory(data)
+  }
 
   const handleImageSelect = (selectedFile: File) => {
     setFile(selectedFile)
@@ -43,11 +56,9 @@ export default function Dashboard() {
       const formData = new FormData()
       formData.append('file', file)
 
-      // Will point to Python Backend FastAPI endpoint
       const response = await fetch('http://127.0.0.1:8000/predict', {
         method: 'POST',
         body: formData,
-        // include auth header if backend verifies Supabase JWT
         headers: {
           'Authorization': `Bearer ${session?.access_token}`
         }
@@ -58,15 +69,19 @@ export default function Dashboard() {
       }
 
       const data = await response.json()
-      setCode(data.gui_code)
+      const newCode = data.gui_code
+      setCode(newCode)
 
-      // Optionally, store result in Supabase Database here
-      if (session?.user && data.gui_code) {
-        await supabase.from('generations').insert({
+      if (session?.user && newCode) {
+        const { error: insertError } = await supabase.from('generations').insert({
           user_id: session.user.id,
-          gui_code: data.gui_code,
+          gui_code: newCode,
           created_at: new Date().toISOString()
         })
+        
+        if (!insertError) {
+          fetchHistory(session.user.id)
+        }
       }
 
     } catch (err: any) {
@@ -85,45 +100,118 @@ export default function Dashboard() {
   if (!session) return <div style={{ display: 'flex', justifyContent: 'center', padding: '4rem', color: 'var(--text-muted)' }}>Loading...</div>
 
   return (
-    <div className="container" style={{ flex: 1, display: 'flex', flexDirection: 'column', padding: '2rem 1rem' }}>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '2rem' }}>
-         <h1 style={{ fontSize: '2rem' }}>Workspace</h1>
-         <div style={{ display: 'flex', alignItems: 'center', gap: '1rem' }}>
-           <span style={{ fontSize: '0.9rem', color: 'var(--text-muted)' }}>{session.user.email}</span>
-           <button onClick={handleSignOut} className="glass-button" style={{ padding: '0.5rem 1rem', fontSize: '0.875rem' }}>Sign Out</button>
-         </div>
-      </div>
+    <div style={{ display: 'flex', height: 'calc(100vh - 80px)', width: '100%' }}>
+      {/* Sidebar for History */}
+      <aside className="glass-panel" style={{ width: '300px', margin: '1rem', display: 'flex', flexDirection: 'column', borderRadius: 'var(--radius-lg)' }}>
+        <div style={{ padding: '1.5rem', borderBottom: '1px solid var(--border)', display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
+          <History size={20} color="var(--primary)" />
+          <h2 style={{ fontSize: '1.1rem', fontWeight: 600 }}>History</h2>
+        </div>
+        
+        <div style={{ flex: 1, overflowY: 'auto', padding: '1rem', display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
+          <button 
+            onClick={() => { setCode(null); setFile(null); }}
+            style={{ 
+              display: 'flex', 
+              alignItems: 'center', 
+              gap: '0.75rem', 
+              padding: '0.75rem', 
+              borderRadius: 'var(--radius-md)', 
+              background: 'var(--primary)',
+              color: 'white',
+              width: '100%',
+              fontSize: '0.9rem',
+              fontWeight: 500
+            }}
+          >
+            <Plus size={18} /> New Generation
+          </button>
 
-      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '2rem', flex: 1, minHeight: '500px' }}>
-         <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
-           <ImageUploader onImageSelect={handleImageSelect} />
-           
-           <button 
-             onClick={handleGenerate} 
-             disabled={!file || loading}
-             className={`glass-button ${file && !loading ? 'primary' : ''}`}
-             style={{ 
-               width: '100%', 
-               padding: '1rem', 
-               fontSize: '1.1rem',
-               opacity: (!file || loading) ? 0.5 : 1,
-               cursor: (!file || loading) ? 'not-allowed' : 'pointer'
-             }}
-           >
-             {loading ? 'Analyzing Image...' : 'Generate GUI Code'}
-           </button>
-           
-           {error && (
-             <div style={{ padding: '1rem', background: 'rgba(239, 68, 68, 0.1)', border: '1px solid rgba(239, 68, 68, 0.3)', borderRadius: 'var(--radius-sm)', color: '#ef4444', fontSize: '0.9rem' }}>
-               {error}
-             </div>
-           )}
-         </div>
+          {history.length === 0 ? (
+            <div style={{ textAlign: 'center', color: 'var(--text-dim)', marginTop: '2rem', fontSize: '0.875rem' }}>
+              No previous generations
+            </div>
+          ) : (
+            history.map((item) => (
+              <button 
+                key={item.id}
+                onClick={() => setCode(item.gui_code)}
+                style={{ 
+                  textAlign: 'left',
+                  padding: '0.75rem',
+                  borderRadius: 'var(--radius-md)',
+                  background: code === item.gui_code ? 'var(--surface-hover)' : 'transparent',
+                  border: `1px solid ${code === item.gui_code ? 'var(--border-focus)' : 'transparent'}`,
+                  transition: 'all var(--transition-fast)',
+                  cursor: 'pointer'
+                }}
+                className="history-item"
+              >
+                <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginBottom: '0.25rem' }}>
+                   <Layout size={14} color="var(--accent)" />
+                   <span style={{ fontSize: '0.85rem', fontWeight: 500, color: 'var(--foreground)' }}>GUI Structure</span>
+                </div>
+                <div style={{ fontSize: '0.75rem', color: 'var(--text-dim)' }}>
+                  {new Date(item.created_at).toLocaleDateString()} at {new Date(item.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                </div>
+              </button>
+            ))
+          )}
+        </div>
 
-         <div style={{ height: '100%' }}>
-           <CodeEditor code={code} isLoading={loading} />
-         </div>
-      </div>
+        <div style={{ padding: '1rem', borderTop: '1px solid var(--border)' }}>
+          <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)', marginBottom: '0.75rem', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+            {session.user.email}
+          </div>
+          <button onClick={handleSignOut} style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', color: '#ef4444', fontSize: '0.85rem', fontWeight: 500 }}>
+            <LogOut size={16} /> Sign Out
+          </button>
+        </div>
+      </aside>
+
+      {/* Main Workspace Area */}
+      <main style={{ flex: 1, padding: '1rem 1rem 1rem 0', display: 'flex', flexDirection: 'column', gap: '1.5rem', overflow: 'hidden' }}>
+        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1.5fr', gap: '1.5rem', height: '100%' }}>
+           <div style={{ display: 'flex', flexDirection: 'column', gap: '1.5rem' }}>
+              <ImageUploader onImageSelect={handleImageSelect} />
+              
+              <button 
+                onClick={handleGenerate} 
+                disabled={!file || loading}
+                className={`glass-button ${file && !loading ? 'primary' : ''}`}
+                style={{ 
+                  width: '100%', 
+                  padding: '1rem', 
+                  fontSize: '1.1rem',
+                  opacity: (!file || loading) ? 0.5 : 1,
+                  cursor: (!file || loading) ? 'not-allowed' : 'pointer'
+                }}
+              >
+                {loading ? 'Analyzing Image...' : 'Generate GUI Code'}
+              </button>
+              
+              {error && (
+                <div style={{ padding: '1rem', background: 'rgba(239, 68, 68, 0.1)', border: '1px solid rgba(239, 68, 68, 0.3)', borderRadius: 'var(--radius-sm)', color: '#ef4444', fontSize: '0.9rem' }}>
+                  {error}
+                </div>
+              ) || (
+                <div className="glass-panel" style={{ padding: '1.5rem', fontSize: '0.875rem', color: 'var(--text-muted)' }}>
+                  <h3 style={{ fontSize: '1rem', color: 'var(--foreground)', marginBottom: '0.5rem' }}>Instructions</h3>
+                  <ul style={{ paddingLeft: '1.25rem', display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
+                    <li>Upload a UI screenshot (224x224 optimized)</li>
+                    <li>Click Generate to run the TensorFlow model</li>
+                    <li>The sequence of GUI tokens will appear in the editor</li>
+                    <li>Generated results are automatically saved to your profile</li>
+                  </ul>
+                </div>
+              )}
+           </div>
+
+           <div style={{ height: '100%', overflow: 'hidden' }}>
+             <CodeEditor code={code} isLoading={loading} />
+           </div>
+        </div>
+      </main>
     </div>
   )
 }
